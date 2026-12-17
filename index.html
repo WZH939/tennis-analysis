@@ -117,15 +117,15 @@ document.getElementById('stFar').textContent=SHOTS.filter(s=>s.s==='far').length
 // 画面坐标按真实透视标定:远端底线约y=52%,球网约y=53.5%,近端底线约y=56.5%,近端球员脚约y=57.5%、击球点约y=46%
 function flight(i){
  const a=SHOTS[i],b=SHOTS[i+1];
- const from=a.s==='near'?{x:a.px||65,y:46,cx:a.cx,cy:-11}:{x:50+a.cx*1.1,y:50.3,cx:a.cx,cy:11};
+ const from=a.s==='near'?{x:a.px||65,y:46.8,cx:a.cx,cy:-11}:{x:50+a.cx*1.1,y:51,cx:a.cx,cy:11};
  const toCx=b?b.cx:(a.s==='near'?-1:2);
  // 落点在地面:打向远端落在远端底线前(y约51.9-52.7,越深越靠上);打向近端落在近端底线前(y约55.6-56.2)
  const land=a.s==='near'
-   ?{x:50+toCx*1.05,y:52.75-(a.land-8.5)*0.32,cx:toCx,cy:a.land}
-   :{x:((b&&b.px)||65)-2,y:Math.min(56.2,56.25-(a.land-8.5)*0.22),cx:toCx,cy:-a.land};
+   ?{x:50+toCx*1.05,y:54.05-(a.land-8.5)*0.32,cx:toCx,cy:a.land}
+   :{x:((b&&b.px)||65)-2,y:Math.min(57.1,57.15-(a.land-8.5)*0.22),cx:toCx,cy:-a.land};
  // 接球方击球点
- const recv=a.s==='near'?{x:50+toCx*1.1,y:50.3}:{x:(b&&b.px)||65,y:46.3};
- return{from,land,to:land,recv,t0:a.t,t1:b?b.t:a.t+1.4,h:2.4+((i*37)%10)/10*0.9,bounceU:0.62};
+ const recv=a.s==='near'?{x:50+toCx*1.1,y:51}:{x:(b&&b.px)||65,y:46.8};
+ return{from,land,to:land,recv,t0:a.t,t1:b?Math.min(b.t,a.t+1.55):a.t+1.4,h:2.4+((i*37)%10)/10*0.9,bounceU:0.62};
 }
 // 轨迹分两段:击球->落点(飞行弧),落点->接球点(弹跳后上升弧)
 function ballPos(f,u){
@@ -184,7 +184,7 @@ function drawOverlay(){
  const vw=h*9/16,vx=(w-vw)/2;
  const P=(x,y)=>[vx+x/100*vw,y/100*h];
  const t=vid.currentTime,i=curShotIdx(t);
- for(let k=Math.max(0,i-1);k<=i;k++){const b=ballAt(k,t);if(!b)continue;
+ for(let k=i;k<=i&&k>=0;k++){const b=ballAt(k,t);if(!b)continue;
   const f=b.f,steps=42;
   g.beginPath();g.setLineDash([5,6]);g.strokeStyle='rgba(215,255,63,.35)';g.lineWidth=1.5;
   for(let s2=0;s2<=steps;s2++){const bp2=ballPos(f,s2/steps);

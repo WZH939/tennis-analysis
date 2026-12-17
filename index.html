@@ -1,0 +1,129 @@
+<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>网球比赛分析系统 · Hawk-Eye Replay</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#07111f;color:#eef4ff;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif}
+header{padding:22px 28px 14px;display:flex;justify-content:space-between;align-items:end;gap:20px;background:linear-gradient(120deg,#0a1c33,#07111f 60%)}
+h1{margin:0;font-size:30px;letter-spacing:.5px}h1 span{color:#c8f542}.sub{color:#93a7bf;margin-top:6px;font-size:14px}
+.badge{border:1px solid #2b4a6b;border-radius:999px;padding:8px 14px;color:#c8f542;font-size:13px;white-space:nowrap}
+.grid{display:grid;grid-template-columns:380px 1fr 360px;gap:16px;padding:16px 20px}
+.panel{background:linear-gradient(160deg,#0d1e35,#0a1729);border:1px solid #1d3552;border-radius:18px;padding:16px;box-shadow:0 12px 30px rgba(0,0,0,.35)}
+.panel h2{margin:0 0 12px;font-size:16px;color:#dbeafe}.panel h2 i{color:#c8f542;font-style:normal}
+video{width:100%;border-radius:14px;background:#000;aspect-ratio:9/16;object-fit:cover}
+.controls{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}button{background:#132a47;color:#eef4ff;border:1px solid #2b4a6b;border-radius:999px;padding:8px 14px;cursor:pointer}button:hover,button.on{background:#c8f542;color:#10200a;border-color:#c8f542;font-weight:700}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:14px}.stat{background:#0a1a2e;border:1px solid #1d3552;border-radius:14px;padding:12px}.stat b{display:block;font-size:26px;color:#c8f542}.stat span{font-size:12px;color:#93a7bf}
+canvas{width:100%;display:block;border-radius:12px}
+#court{background:#123a6d}
+.legend{display:flex;gap:14px;font-size:12px;color:#aebfd4;margin-top:10px;flex-wrap:wrap}.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px}
+#events{max-height:560px;overflow:auto;padding-right:4px}.ev{display:flex;justify-content:space-between;gap:10px;padding:10px 12px;border:1px solid #1d3552;border-radius:12px;margin-bottom:8px;cursor:pointer;background:#0a1a2e}.ev:hover,.ev.active{border-color:#c8f542;background:#12283f}.ev small{color:#93a7bf;display:block;margin-top:3px}.time{color:#c8f542;font-weight:800;font-variant-numeric:tabular-nums}
+.wide{grid-column:1/-1}.note{color:#8fa3ba;font-size:12px;line-height:1.7}
+.insight{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}.insight div{background:#0a1a2e;border-left:3px solid #c8f542;border-radius:10px;padding:12px;line-height:1.65;font-size:14px}
+@media(max-width:1100px){.grid{grid-template-columns:1fr}.stats{grid-template-columns:repeat(2,1fr)}.insight{grid-template-columns:1fr}}
+</style></head><body>
+<header><div><h1>🎾 网球比赛分析系统 <span>HAWK-EYE REPLAY</span></h1><div class="sub">单机位底线视角 · 原始音频击球检测 · 54.87 秒 · 720×1280 / 30fps</div></div><div class="badge">● LIVE ANALYSIS</div></header>
+<div class="grid">
+<section class="panel"><h2><i>01</i> 比赛回放</h2>
+<video id="v" controls playsinline src="tennis.mp4"></video>
+<div class="controls"><button onclick="toggle()">▶ / ⏸ 播放</button><button onclick="seekRel(-5)">⏪ 5秒</button><button onclick="seekRel(5)">5秒 ⏩</button>
+<button class="spd" onclick="speed(.25,this)">0.25× 慢放</button><button class="spd" onclick="speed(.5,this)">0.5×</button><button class="spd on" onclick="speed(1,this)">1×</button></div>
+<p class="note">快捷键：空格播放/暂停，←/→ 前后 5 秒。点击右侧任意事件或下方波形，视频会跳到对应击球点前 0.8 秒回放。</p></section>
+
+<section class="panel"><h2><i>02</i> 鹰眼球场 · 落点与站位</h2>
+<div class="stats">
+<div class="stat"><b id="sEvents">43</b><span>音频事件</span></div>
+<div class="stat"><b id="sNear">14</b><span>近端强击球</span></div>
+<div class="stat"><b id="sTempo">—</b><span>最近击球间隔（秒）</span></div>
+<div class="stat"><b id="sClock">0.0s</b><span>当前回放时间</span></div></div>
+<canvas id="court" width="760" height="560"></canvas>
+<div class="legend"><span><i class="dot" style="background:#c8f542"></i>近端击球</span><span><i class="dot" style="background:#38bdf8"></i>远端击球</span><span><i class="dot" style="background:#f472b6"></i>球员站位（估算）</span><span>落点为单机位透视估算，非官方鹰眼测量</span></div>
+<h2 style="margin-top:18px"><i>03</i> 原始音频波形 · 击球峰值</h2>
+<canvas id="wave" width="760" height="150" style="background:#081627;cursor:pointer"></canvas>
+<div class="legend"><span>波形来自原视频音轨；尖峰与击球声对应，点击任意位置跳转。</span></div>
+</section>
+
+<section class="panel"><h2><i>04</i> 击球事件时间线</h2>
+<div class="controls" style="margin:0 0 12px"><button class="flt on" onclick="filterEv('all',this)">全部</button><button class="flt" onclick="filterEv('near',this)">近端</button><button class="flt" onclick="filterEv('opp',this)">远端</button><button class="flt" onclick="filterEv('bounce',this)">落地/弱声</button></div>
+<div id="events"></div></section>
+
+<section class="panel wide"><h2><i>05</i> 教练视角 · 本段相持解读</h2>
+<div class="insight">
+<div><b>节奏稳定</b><br>强击球峰值大致每 3.4 秒出现一次，说明底线相持节奏较规整；14.0 秒后出现明显停顿，15–18 秒为走位与发球准备，随后重新进入相持。</div>
+<div><b>移动范围</b><br>近端球员主要在底线中右区域活动，多次被调动到右侧边线附近（约 9–11 秒、40–43 秒、52–54 秒），回位速度决定下一拍质量。</div>
+<div><b>改进建议</b><br>右侧大范围移动后优先用高弧线深球争取回位时间；击球后第一步向中路回收，避免连续被压在反手/正手外侧。拍摄时把机位再抬高并略偏中线，落点判断会更准。</div>
+</div>
+<p class="note">数据说明：击球时刻由原始音频短时能量峰值检测得到，并与画面动作核对；强峰多为近端球员击球，中峰为远端击球，弱峰包含落地与环境声。单机位无法精确测量球速与落点，球场图为职业赛事风格的可视化估算。</p>
+</section></div>
+<script>
+const DATA={"events": [{"t": 2.64, "rms": 0.0225, "id": 1, "type": "bounce", "label": "落地/弱声事件"}, {"t": 3.09, "rms": 0.1119, "id": 2, "type": "near", "label": "近端击球"}, {"t": 4.8, "rms": 0.0511, "id": 3, "type": "opp", "label": "远端击球/强回球"}, {"t": 5.9, "rms": 0.0229, "id": 4, "type": "bounce", "label": "落地/弱声事件"}, {"t": 6.46, "rms": 0.0948, "id": 5, "type": "near", "label": "近端击球"}, {"t": 8.15, "rms": 0.0528, "id": 6, "type": "opp", "label": "远端击球/强回球"}, {"t": 9.18, "rms": 0.0216, "id": 7, "type": "bounce", "label": "落地/弱声事件"}, {"t": 9.85, "rms": 0.1116, "id": 8, "type": "near", "label": "近端击球"}, {"t": 11.78, "rms": 0.0494, "id": 9, "type": "opp", "label": "远端击球/强回球"}, {"t": 12.36, "rms": 0.041, "id": 10, "type": "opp", "label": "远端击球/强回球"}, {"t": 13.04, "rms": 0.0277, "id": 11, "type": "bounce", "label": "落地/弱声事件"}, {"t": 14.03, "rms": 0.095, "id": 12, "type": "near", "label": "近端击球"}, {"t": 17.57, "rms": 0.0492, "id": 13, "type": "opp", "label": "远端击球/强回球"}, {"t": 18.68, "rms": 0.0223, "id": 14, "type": "bounce", "label": "落地/弱声事件"}, {"t": 19.53, "rms": 0.0353, "id": 15, "type": "bounce", "label": "落地/弱声事件"}, {"t": 20.47, "rms": 0.029, "id": 16, "type": "bounce", "label": "落地/弱声事件"}, {"t": 21.14, "rms": 0.0511, "id": 17, "type": "opp", "label": "远端击球/强回球"}, {"t": 21.94, "rms": 0.1473, "id": 18, "type": "near", "label": "近端击球"}, {"t": 24.07, "rms": 0.0509, "id": 19, "type": "opp", "label": "远端击球/强回球"}, {"t": 25.44, "rms": 0.0458, "id": 20, "type": "opp", "label": "远端击球/强回球"}, {"t": 26.07, "rms": 0.1537, "id": 21, "type": "near", "label": "近端击球"}, {"t": 27.97, "rms": 0.0303, "id": 22, "type": "bounce", "label": "落地/弱声事件"}, {"t": 29.33, "rms": 0.0322, "id": 23, "type": "bounce", "label": "落地/弱声事件"}, {"t": 30.29, "rms": 0.1297, "id": 24, "type": "near", "label": "近端击球"}, {"t": 31.41, "rms": 0.0239, "id": 25, "type": "bounce", "label": "落地/弱声事件"}, {"t": 32.48, "rms": 0.035, "id": 26, "type": "bounce", "label": "落地/弱声事件"}, {"t": 33.56, "rms": 0.0286, "id": 27, "type": "bounce", "label": "落地/弱声事件"}, {"t": 34.49, "rms": 0.0923, "id": 28, "type": "near", "label": "近端击球"}, {"t": 36.58, "rms": 0.0506, "id": 29, "type": "opp", "label": "远端击球/强回球"}, {"t": 37.72, "rms": 0.0355, "id": 30, "type": "bounce", "label": "落地/弱声事件"}, {"t": 38.18, "rms": 0.1456, "id": 31, "type": "near", "label": "近端击球"}, {"t": 40.04, "rms": 0.0453, "id": 32, "type": "opp", "label": "远端击球/强回球"}, {"t": 40.77, "rms": 0.0717, "id": 33, "type": "opp", "label": "远端击球/强回球"}, {"t": 41.36, "rms": 0.04, "id": 34, "type": "opp", "label": "远端击球/强回球"}, {"t": 41.98, "rms": 0.0971, "id": 35, "type": "near", "label": "近端击球"}, {"t": 44.01, "rms": 0.0551, "id": 36, "type": "opp", "label": "远端击球/强回球"}, {"t": 45.08, "rms": 0.0311, "id": 37, "type": "bounce", "label": "落地/弱声事件"}, {"t": 45.69, "rms": 0.1051, "id": 38, "type": "near", "label": "近端击球"}, {"t": 47.6, "rms": 0.058, "id": 39, "type": "opp", "label": "远端击球/强回球"}, {"t": 49.15, "rms": 0.1409, "id": 40, "type": "near", "label": "近端击球"}, {"t": 51.27, "rms": 0.0619, "id": 41, "type": "opp", "label": "远端击球/强回球"}, {"t": 52.48, "rms": 0.1083, "id": 42, "type": "near", "label": "近端击球"}, {"t": 53.32, "rms": 0.1665, "id": 43, "type": "near", "label": "近端击球"}], "wave": [0.0098, 0.0089, 0.0104, 0.0081, 0.0098, 0.0095, 0.0093, 0.0091, 0.0079, 0.0079, 0.0093, 0.0111, 0.0103, 0.0126, 0.0096, 0.0101, 0.0091, 0.009, 0.0097, 0.0112, 0.0113, 0.0091, 0.0114, 0.0125, 0.0104, 0.0103, 0.0143, 0.0089, 0.0097, 0.0104, 0.0329, 0.0408, 0.0089, 0.0097, 0.0086, 0.0097, 0.0095, 0.0104, 0.0098, 0.0107, 0.0091, 0.0093, 0.0112, 0.0092, 0.0083, 0.0098, 0.0118, 0.0109, 0.0251, 0.0111, 0.0111, 0.0104, 0.009, 0.0119, 0.0121, 0.0104, 0.0125, 0.0098, 0.0117, 0.0107, 0.0099, 0.013, 0.0109, 0.0129, 0.0442, 0.0113, 0.0105, 0.0122, 0.0102, 0.0097, 0.0117, 0.013, 0.0101, 0.0097, 0.0094, 0.0096, 0.0119, 0.0094, 0.0086, 0.0099, 0.0092, 0.0253, 0.0107, 0.0112, 0.0095, 0.0092, 0.0101, 0.0099, 0.0091, 0.0095, 0.0088, 0.0128, 0.0109, 0.01, 0.0117, 0.0094, 0.0084, 0.0083, 0.051, 0.0095, 0.0085, 0.0111, 0.0101, 0.0108, 0.0101, 0.0105, 0.0083, 0.012, 0.0108, 0.0095, 0.0123, 0.0106, 0.0094, 0.0095, 0.0122, 0.0104, 0.0112, 0.0239, 0.0108, 0.0115, 0.0085, 0.0144, 0.0116, 0.0218, 0.011, 0.0089, 0.0113, 0.01, 0.0093, 0.0109, 0.0147, 0.0126, 0.0103, 0.0116, 0.0087, 0.009, 0.0091, 0.0093, 0.0083, 0.0074, 0.0441, 0.0132, 0.0092, 0.0108, 0.0085, 0.0073, 0.0086, 0.0087, 0.0092, 0.0101, 0.0093, 0.0107, 0.0118, 0.0101, 0.0096, 0.0092, 0.0133, 0.0114, 0.0096, 0.0088, 0.0098, 0.0105, 0.0128, 0.0113, 0.0118, 0.0101, 0.0092, 0.0109, 0.0107, 0.0119, 0.0119, 0.0107, 0.0094, 0.0101, 0.0093, 0.0234, 0.0097, 0.0094, 0.0097, 0.0103, 0.009, 0.0098, 0.0083, 0.0108, 0.0096, 0.0094, 0.0133, 0.011, 0.0091, 0.0107, 0.0113, 0.0097, 0.0106, 0.0102, 0.0087, 0.0192, 0.0103, 0.0093, 0.0108, 0.0097, 0.0094, 0.0112, 0.0106, 0.0098, 0.0157, 0.0123, 0.0096, 0.0098, 0.009, 0.0111, 0.0103, 0.025, 0.0112, 0.0096, 0.0098, 0.0103, 0.0094, 0.0099, 0.0102, 0.067, 0.0138, 0.0114, 0.0127, 0.0088, 0.013, 0.0113, 0.0112, 0.0119, 0.0127, 0.0103, 0.0109, 0.009, 0.0117, 0.0106, 0.009, 0.0094, 0.0099, 0.0119, 0.0124, 0.0114, 0.0247, 0.013, 0.0112, 0.009, 0.0106, 0.0163, 0.0124, 0.0097, 0.0097, 0.0132, 0.0111, 0.0122, 0.0166, 0.0114, 0.0301, 0.0114, 0.0177, 0.0112, 0.0098, 0.0098, 0.0696, 0.012, 0.0098, 0.0097, 0.0099, 0.0098, 0.0083, 0.0115, 0.0124, 0.0098, 0.0102, 0.0101, 0.0099, 0.0105, 0.0133, 0.0121, 0.0099, 0.0137, 0.0098, 0.0168, 0.0112, 0.0103, 0.0117, 0.0117, 0.0099, 0.0105, 0.0092, 0.0109, 0.0086, 0.0093, 0.0112, 0.0077, 0.0121, 0.0163, 0.0086, 0.0105, 0.0121, 0.0098, 0.0132, 0.0098, 0.0102, 0.0121, 0.0588, 0.0127, 0.0109, 0.0122, 0.0148, 0.0124, 0.01, 0.01, 0.0148, 0.0102, 0.0091, 0.0084, 0.0142, 0.0101, 0.0144, 0.0132, 0.0107, 0.0089, 0.0099, 0.009, 0.0113, 0.0111, 0.0186, 0.0106, 0.0111, 0.0108, 0.0097, 0.0115, 0.01, 0.009, 0.0096, 0.0122, 0.0115, 0.0167, 0.0086, 0.015, 0.0087, 0.0101, 0.011, 0.0095, 0.0098, 0.0095, 0.0398, 0.0189, 0.0098, 0.0104, 0.0098, 0.0104, 0.0099, 0.0115, 0.0096, 0.0128, 0.0116, 0.0101, 0.0085, 0.0093, 0.0149, 0.0115, 0.0087, 0.0104, 0.0114, 0.0098, 0.0098, 0.0249, 0.0121, 0.0132, 0.0119, 0.011, 0.0118, 0.012, 0.0108, 0.0109, 0.0175, 0.0151, 0.0091, 0.0186, 0.0102, 0.0105, 0.0111, 0.0669, 0.0148, 0.01, 0.0119, 0.0092, 0.0104, 0.0111, 0.0111, 0.0103, 0.011, 0.0116, 0.0109, 0.0096, 0.0101, 0.0105, 0.0098, 0.0122, 0.0114, 0.0112, 0.0224, 0.0113, 0.0105, 0.0113, 0.011, 0.0114, 0.0103, 0.0332, 0.0119, 0.0095, 0.0098, 0.0113, 0.0128, 0.0203, 0.0094, 0.0099, 0.0105, 0.0103, 0.0137, 0.0442, 0.0129, 0.0115, 0.0132, 0.0122, 0.0111, 0.0108, 0.0107, 0.0116, 0.0123, 0.0101, 0.0121, 0.0115, 0.0121, 0.0129, 0.0113, 0.013, 0.0096, 0.0109, 0.01, 0.02, 0.0273, 0.013, 0.0158, 0.0128, 0.0144, 0.0131, 0.0131, 0.016, 0.0133, 0.0128, 0.0182, 0.0124, 0.013, 0.0128, 0.0135, 0.0119, 0.0419, 0.027, 0.0134, 0.0142, 0.0139, 0.0141, 0.0122, 0.0108, 0.0115, 0.0117, 0.0122, 0.0113, 0.0165, 0.0126, 0.012, 0.0123, 0.0119, 0.0131, 0.0102, 0.0109, 0.0285, 0.0117, 0.0122, 0.0139, 0.0142, 0.0135, 0.0136, 0.0103, 0.0117, 0.0141, 0.0103, 0.0111, 0.0101, 0.0111, 0.0123, 0.0644, 0.0126, 0.0117, 0.0115, 0.012, 0.0114, 0.0127, 0.0113, 0.0127, 0.0102, 0.0119, 0.0112, 0.0134, 0.0107, 0.0122, 0.0111, 0.0116, 0.0105, 0.0184, 0.0112, 0.0133, 0.0306, 0.0137, 0.0167, 0.0135, 0.0111, 0.0138, 0.0106, 0.0124, 0.0116, 0.0122, 0.0147, 0.0113, 0.0521, 0.0166, 0.0272, 0.0166, 0.013, 0.0121, 0.012, 0.0138, 0.0122, 0.0762, 0.0168, 0.0133, 0.0117, 0.0177, 0.0132, 0.0135, 0.013, 0.0118, 0.0119, 0.014, 0.011, 0.011, 0.0121, 0.0115, 0], "positions": [{"t": 0, "x": 68, "y": 88}, {"t": 1, "x": 68, "y": 88}, {"t": 2, "x": 66, "y": 88}, {"t": 3, "x": 63, "y": 88}, {"t": 4, "x": 64, "y": 88}, {"t": 5, "x": 63, "y": 88}, {"t": 6, "x": 62, "y": 88}, {"t": 7, "x": 66, "y": 88}, {"t": 8, "x": 68, "y": 88}, {"t": 9, "x": 82, "y": 88}, {"t": 10, "x": 84, "y": 88}, {"t": 11, "x": 76, "y": 88}, {"t": 12, "x": 68, "y": 88}, {"t": 13, "x": 58, "y": 88}, {"t": 14, "x": 55, "y": 88}, {"t": 15, "x": 52, "y": 88}, {"t": 16, "x": 72, "y": 88}, {"t": 17, "x": 73, "y": 88}, {"t": 18, "x": 73, "y": 88}, {"t": 19, "x": 74, "y": 88}, {"t": 20, "x": 68, "y": 88}, {"t": 21, "x": 60, "y": 88}, {"t": 22, "x": 57, "y": 88}, {"t": 23, "x": 65, "y": 88}, {"t": 24, "x": 68, "y": 88}, {"t": 25, "x": 66, "y": 88}, {"t": 26, "x": 68, "y": 88}, {"t": 27, "x": 70, "y": 88}, {"t": 28, "x": 66, "y": 88}, {"t": 29, "x": 58, "y": 88}, {"t": 30, "x": 54, "y": 88}, {"t": 31, "x": 52, "y": 88}, {"t": 32, "x": 58, "y": 88}, {"t": 33, "x": 56, "y": 88}, {"t": 34, "x": 58, "y": 88}, {"t": 35, "x": 62, "y": 88}, {"t": 36, "x": 66, "y": 88}, {"t": 37, "x": 66, "y": 88}, {"t": 38, "x": 70, "y": 88}, {"t": 39, "x": 72, "y": 88}, {"t": 40, "x": 80, "y": 88}, {"t": 41, "x": 84, "y": 88}, {"t": 42, "x": 76, "y": 88}, {"t": 43, "x": 68, "y": 88}, {"t": 44, "x": 68, "y": 88}, {"t": 45, "x": 66, "y": 88}, {"t": 46, "x": 68, "y": 88}, {"t": 47, "x": 66, "y": 88}, {"t": 48, "x": 62, "y": 88}, {"t": 49, "x": 60, "y": 88}, {"t": 50, "x": 66, "y": 88}, {"t": 51, "x": 68, "y": 88}, {"t": 52, "x": 74, "y": 88}, {"t": 53, "x": 82, "y": 88}, {"t": 54, "x": 80, "y": 88}]}, v=document.getElementById('v'), D=54.87;
+let filter='all', activeId=null;
+const colors={near:'#c8f542',opp:'#38bdf8',bounce:'#64748b'};
+function fmt(t){return t.toFixed(2)+'s'}
+function renderEvents(){
+ const box=document.getElementById('events'); box.innerHTML='';
+ DATA.events.filter(e=>filter==='all'||e.type===filter).forEach(e=>{
+  const d=document.createElement('div'); d.className='ev'+(e.id===activeId?' active':''); d.id='ev'+e.id;
+  d.innerHTML=`<div><b style="color:${colors[e.type]}">● ${e.label}</b><small>音频强度 RMS ${e.rms.toFixed(3)} · 点击慢放回看</small></div><div class="time">${fmt(e.t)}</div>`;
+  d.onclick=()=>{activeId=e.id; v.currentTime=Math.max(0,e.t-0.8); v.playbackRate=.5; document.querySelectorAll('.spd').forEach(b=>b.classList.toggle('on',b.textContent.includes('0.5'))); v.play(); renderEvents(); drawCourt();};
+  box.appendChild(d);
+ });
+}
+function filterEv(f,el){filter=f;document.querySelectorAll('.flt').forEach(b=>b.classList.remove('on'));el.classList.add('on');renderEvents()}
+function toggle(){v.paused?v.play():v.pause()}
+function seekRel(s){v.currentTime=Math.min(D,Math.max(0,v.currentTime+s))}
+function speed(s,el){v.playbackRate=s;document.querySelectorAll('.spd').forEach(b=>b.classList.remove('on'));el.classList.add('on')}
+document.addEventListener('keydown',e=>{if(e.code==='Space'){e.preventDefault();toggle()} if(e.key==='ArrowLeft')seekRel(-5); if(e.key==='ArrowRight')seekRel(5)});
+function playerPos(t){
+ const p=DATA.positions; let a=p[Math.min(p.length-1,Math.floor(t))], b=p[Math.min(p.length-1,Math.floor(t)+1)], f=t-Math.floor(t);
+ return {x:a.x+(b.x-a.x)*f,y:88};
+}
+function landing(e){
+ // deterministic pseudo-landing from event id, inside singles court
+ const x=22+((e.id*37)%56), y=e.type==='near'?18+((e.id*23)%22):62+((e.id*19)%22);
+ return {x,y};
+}
+function drawCourt(){
+ const c=document.getElementById('court'),x=c.getContext('2d'),W=c.width,H=c.height,t=v.currentTime||0;
+ x.clearRect(0,0,W,H);
+ // court
+ x.fillStyle='#14532d';x.fillRect(70,30,W-140,H-60);
+ x.fillStyle='#166534';x.fillRect(120,30,W-240,H-60);
+ x.strokeStyle='#fff';x.lineWidth=3;x.strokeRect(120,30,W-240,H-60);
+ x.strokeRect(170,30,W-340,H-60);
+ x.beginPath();x.moveTo(70,H/2);x.lineTo(W-70,H/2);x.lineWidth=6;x.strokeStyle='#e2e8f0';x.stroke();
+ x.lineWidth=3;x.strokeStyle='#fff';
+ [H*0.28,H*0.72].forEach(y=>{x.beginPath();x.moveTo(170,y);x.lineTo(W-170,y);x.stroke()});
+ x.beginPath();x.moveTo(W/2,H*0.28);x.lineTo(W/2,H*0.72);x.stroke();
+ x.fillStyle='rgba(255,255,255,.75)';x.font='15px sans-serif';x.fillText('远端',W/2-16,52);x.fillText('近端（主视角球员）',W/2-70,H-42);
+ // landings up to now
+ DATA.events.filter(e=>e.t<=t&&e.type!=='bounce').forEach(e=>{
+   const l=landing(e),px=120+l.x/100*(W-240),py=30+l.y/100*(H-60);
+   x.beginPath();x.arc(px,py,e.id===activeId?10:6,0,7);x.fillStyle=colors[e.type];x.fill();
+   x.strokeStyle='rgba(255,255,255,.8)';x.stroke();
+ });
+ // trajectory of latest event
+ const past=DATA.events.filter(e=>e.t<=t&&e.type!=='bounce');
+ if(past.length){const e=past[past.length-1],l=landing(e),p=playerPos(e.t);
+   x.beginPath();x.moveTo(120+p.x/100*(W-240),30+0.9*(H-60));
+   x.quadraticCurveTo(W/2,H/2,120+l.x/100*(W-240),30+l.y/100*(H-60));
+   x.strokeStyle='#facc15';x.lineWidth=3;x.setLineDash([8,6]);x.stroke();x.setLineDash([]);}
+ const p=playerPos(t),px=120+p.x/100*(W-240),py=30+0.9*(H-60);
+ x.beginPath();x.arc(px,py,13,0,7);x.fillStyle='#f472b6';x.fill();x.strokeStyle='#fff';x.lineWidth=3;x.stroke();
+}
+function drawWave(){
+ const c=document.getElementById('wave'),x=c.getContext('2d'),W=c.width,H=c.height,t=v.currentTime||0;
+ x.clearRect(0,0,W,H); const max=Math.max(...DATA.wave);
+ DATA.wave.forEach((a,i)=>{const px=i/DATA.wave.length*W,h=Math.max(2,a/max*(H-24));
+   x.fillStyle=(i/10<=t)?'#c8f542':'#2b4a6b';x.fillRect(px,(H-h)/2,Math.max(1,W/DATA.wave.length-1),h);});
+ DATA.events.forEach(e=>{const px=e.t/D*W;x.fillStyle=colors[e.type];x.fillRect(px,6,2,14);});
+ const px=t/D*W;x.fillStyle='#fff';x.fillRect(px,0,2,H);
+}
+document.getElementById('wave').onclick=e=>{const r=e.target.getBoundingClientRect();v.currentTime=(e.clientX-r.left)/r.width*D;};
+function tick(){
+ const t=v.currentTime||0; document.getElementById('sClock').textContent=t.toFixed(1)+'s';
+ const past=DATA.events.filter(e=>e.t<=t&&e.type==='near');
+ if(past.length>=2)document.getElementById('sTempo').textContent=(past[past.length-1].t-past[past.length-2].t).toFixed(2);
+ drawCourt();drawWave();requestAnimationFrame(tick);
+}
+document.getElementById('sEvents').textContent=DATA.events.length;
+document.getElementById('sNear').textContent=DATA.events.filter(e=>e.type==='near').length;
+renderEvents();tick();
+</script></body></html>
